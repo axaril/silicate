@@ -31,11 +31,6 @@ The web viewer provides instant access without installation:
 - However, it is slower than the native viewer due to single-threaded execution.
 - The UI may be unresponsive during compositing.
 
-**Browser Compatibility:**
-- Chrome/Edge 113+
-- Firefox 121+ (with WebGPU enabled)
-- Safari 18+ (macOS Sonoma+)
-
 ### Native Viewer | [Download](https://github.com/Axaril/silicate/releases)
 
 #### Stable Releases
@@ -81,7 +76,7 @@ Silicate includes a thumbnail provider for Windows Explorer ([`libs/silica-thumb
 The renderer produces **slightly different results** compared to Procreate's native engine:
 - `Saturation` and `Hue` blending modes follow Photoshop's style instead of Procreate's
 
-## 🛠️ Building from Source
+## Building from Source
 
 ### Prerequisites
 - Latest stable Rust toolchain
@@ -211,3 +206,5 @@ Special thanks to the Rust community and the maintainers of:
 - `wgpu` - Cross-platform graphics API
 - `egui` - Immediate mode GUI framework
 - All other dependencies listed in `Cargo.toml`
+
+> **AI Disclaimer:** Though the project dabbled with AI, the architecture and whatnot is all human and dates back to 2022. Nothing generative runs during the runtime of the program.
