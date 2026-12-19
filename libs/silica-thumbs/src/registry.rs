@@ -80,7 +80,7 @@ pub fn read_procreate_registry_dword(value_name: &str) -> Option<u32> {
         }
     } // Registry key automatically closed here by RegistryKeyGuard
 
-    return None;
+    None
 }
 
 // Checks registry for setting for whether to enable debug logging

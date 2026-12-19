@@ -111,9 +111,15 @@ extern "system" fn DllMain(
     })
 }
 
+/// COM entry point that hands out the thumbnail provider's class factory.
+///
+/// # Safety
+///
+/// `rclsid` and `riid` must be null or point to valid GUIDs, and `ppv` must be null or
+/// point to writable storage for an interface pointer, as the COM contract requires.
 #[no_mangle]
 #[allow(non_snake_case)]
-pub extern "system" fn DllGetClassObject(
+pub unsafe extern "system" fn DllGetClassObject(
     rclsid: *const GUID,
     riid: *const GUID,
     ppv: *mut *mut std::ffi::c_void,
@@ -143,7 +149,7 @@ pub extern "system" fn DllGetClassObject(
         log_message("DllGetClassObject: Creating class factory for Procreate Thumbnail Provider");
 
         // Create our class factory.
-        let factory: Com::IClassFactory = ClassFactory::default().into();
+        let factory: Com::IClassFactory = ClassFactory.into();
 
         // Query for the interface the caller wants (usually IClassFactory) and return it.
         let hr: HRESULT = unsafe { factory.query(riid, ppv) };

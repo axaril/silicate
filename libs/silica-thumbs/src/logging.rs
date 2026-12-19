@@ -86,13 +86,13 @@ fn get_formatted_time_string_win_api() -> String {
     };
 
     if chars_written > 0 {
-        return String::from_utf16_lossy(&time_buffer[..chars_written as usize - 1]);
+        String::from_utf16_lossy(&time_buffer[..chars_written as usize - 1])
     // -1 to remove null terminator
     } else {
         // Fallback if formatting fails
-        return format!(
+        format!(
             "{:02}:{:02}:{:02}.{:03}",
             system_time.wHour, system_time.wMinute, system_time.wSecond, system_time.wMilliseconds
-        );
+        )
     }
 }

@@ -6,7 +6,7 @@ use windows::Win32::{Foundation::*, Graphics::Gdi, System::Com, UI::Shell};
 
 use crate::ffi_guard;
 use crate::image_processing::{
-    create_fallback_thumbnail, extract_procreate_thumbnail_bytes, render_procreate_to_hbitmap,
+    extract_procreate_thumbnail_bytes, render_procreate_to_hbitmap, MAX_THUMBNAIL_EDGE,
 };
 use crate::logging::log_message;
 use crate::{dll_add_ref, dll_release};
@@ -39,10 +39,7 @@ impl<'a> Read for IStreamWrapper<'a> {
         if hr.is_ok() {
             Ok(bytes_read as usize)
         } else {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("IStream::Read failed with HRESULT: {:?}", hr),
-            ))
+            Err(std::io::Error::other(format!("IStream::Read failed with HRESULT: {:?}", hr)))
         }
     }
 }
@@ -62,10 +59,7 @@ impl<'a> Seek for IStreamWrapper<'a> {
         if hr.is_ok() {
             Ok(new_position)
         } else {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("IStream::Seek failed with HRESULT: {:?}", hr),
-            ))
+            Err(std::io::Error::other(format!("IStream::Seek failed with HRESULT: {:?}", hr)))
         }
     }
 }
@@ -184,42 +178,25 @@ impl Shell::IThumbnailProvider_Impl for ThumbnailProvider_Impl {
                 }
             }; // Mutex lock is released here
 
+            // The returned bitmap may be smaller than cx; never allocate more than our cap.
+            let cx = cx.min(MAX_THUMBNAIL_EDGE);
+
             match render_procreate_to_hbitmap(&file_data[..], cx, cx) {
                 Ok(hbitmap) => {
-                    // log_message("GetThumbnail: render_file_to_hbitmap succeeded.");
                     unsafe {
                         *phbmp = hbitmap;
                         *pdwalpha = Shell::WTSAT_ARGB;
                     }
-                    // log_message("GetThumbnail: Succeeded.");
                     Ok(())
                 }
                 Err(e) => {
+                    // Return the error rather than a placeholder bitmap: Explorer caches
+                    // whatever we return, while an error makes it show the default icon.
                     log_message(&format!(
-                        "GetThumbnail: render_file_to_hbitmap failed with error: {:?}",
+                        "GetThumbnail: render_procreate_to_hbitmap failed with error: {:?}",
                         e
                     ));
-
-                    // Instead of returning an error, create a fallback thumbnail
-                    match create_fallback_thumbnail(cx) {
-                        Ok(fallback_hbitmap) => {
-                            log_message(
-                                "GetThumbnail: Created fallback thumbnail for invalid file.",
-                            );
-                            unsafe {
-                                *phbmp = fallback_hbitmap;
-                                *pdwalpha = Shell::WTSAT_ARGB;
-                            }
-                            Ok(())
-                        }
-                        Err(fallback_err) => {
-                            log_message(&format!(
-                                "GetThumbnail: Failed to create fallback thumbnail: {:?}",
-                                fallback_err
-                            ));
-                            Err(e) // Only return error if we can't even create a fallback
-                        }
-                    }
+                    Err(e)
                 }
             }
         })
