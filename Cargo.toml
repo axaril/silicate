@@ -62,10 +62,8 @@ egui-notify = "0.24"
 
 serde = { version = "1.0", features = ["derive"] }
 
-rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
-# Async runtime
-
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 tokio = { version = "1", features = ["sync", "rt-multi-thread"] }
 env_logger = "0.11.11"
 memmap2 = "0.9"
@@ -91,6 +89,7 @@ web-sys = { version = "0.3.107", features = [
     "File",
     "FileList",
     "HtmlInputElement",
+    "HtmlAnchorElement",
 ] }
 
 [profile.release]
@@ -108,9 +107,13 @@ strip = false
 debug = true
 
 [build-dependencies]
-winres = "0.1"
 cc = "1.11"
-built = { version = "0.8", features = ["git2"] }
+built = { version = "0.9", features = ["git2"] }
+
+# Build scripts run on the host, so this cfg matches the host, not the target.
+# build.rs only invokes winres when the *target* is Windows.
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
 
 [package.metadata.bundle]
 name = "Silicate"
