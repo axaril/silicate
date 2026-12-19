@@ -2,6 +2,9 @@ pub mod error;
 
 use error::NsArchiveError;
 use plist::{Dictionary, Uid, Value};
+use std::io::{Read, Seek, SeekFrom};
+
+const BINARY_PLIST_MAGIC: &[u8; 8] = b"bplist00";
 
 pub struct NsArchive {
     #[allow(dead_code)]
@@ -13,7 +16,17 @@ pub struct NsArchive {
 }
 
 impl<'a> NsArchive {
-    pub fn from_reader(reader: impl std::io::Read + std::io::Seek) -> Result<Self, NsArchiveError> {
+    pub fn from_reader(mut reader: impl Read + Seek) -> Result<Self, NsArchiveError> {
+        let start = reader.stream_position()?;
+        let mut magic = [0_u8; BINARY_PLIST_MAGIC.len()];
+        reader.read_exact(&mut magic)?;
+        if &magic != BINARY_PLIST_MAGIC {
+            // Procreate's Document.archive is binary. Keeping alternate plist parsers unreachable
+            // reduces the untrusted-input surface and makes the RustSec exception in CI enforceable.
+            return Err(NsArchiveError::UnsupportedEncoding);
+        }
+        reader.seek(SeekFrom::Start(start))?;
+
         let mut value = plist::Value::from_reader(reader)?
             .into_dictionary()
             .ok_or(NsArchiveError::TypeMismatch(String::new()))?;
@@ -376,5 +389,25 @@ impl NsDecode<'_> for NsString {
             class: refs.resolve::<NsClass>("$class")?,
             string: refs.resolve::<String>("NS.string")?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn rejects_xml_plist() {
+        let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>$version</key><integer>100000</integer></dict></plist>"#;
+        let result = NsArchive::from_reader(Cursor::new(&xml[..]));
+        assert!(matches!(result, Err(NsArchiveError::UnsupportedEncoding)));
+    }
+
+    #[test]
+    fn rejects_truncated_input() {
+        let result = NsArchive::from_reader(Cursor::new(&b"bplist"[..]));
+        assert!(matches!(result, Err(NsArchiveError::Io(_))));
     }
 }
