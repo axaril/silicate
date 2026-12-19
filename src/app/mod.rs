@@ -138,15 +138,18 @@ impl App {
             let (done_tx, done_rx) = tokio::sync::oneshot::channel();
             rayon::spawn(move || {
                 let result = decoder.decode(&bytes, &|tile| {
-                    // Rayon workers may block, including Web Workers.
-                    let _ = tile_tx.blocking_send(tile);
+                    // Rayon workers may block, including Web Workers. The
+                    // receiver only goes away if an upload failed, so stop.
+                    tile_tx
+                        .blocking_send(tile)
+                        .map_err(|_| SilicaError::UploadAborted)
                 });
                 let _ = done_tx.send(result);
                 // `tile_tx` drops here, ending the upload loop below.
             });
 
             while let Some(tile) = tile_rx.recv().await {
-                atlas.upload(&queue, &tile);
+                atlas.upload(&queue, &tile)?;
             }
 
             let file = done_rx.await.expect("decoder dropped without a result")?;
@@ -171,9 +174,12 @@ impl App {
         #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
         let file = {
             let tiles = std::sync::Mutex::new(Vec::new());
-            let file = decoder.decode(bytes, &|tile| tiles.lock().unwrap().push(tile))?;
+            let file = decoder.decode(bytes, &|tile| {
+                tiles.lock().unwrap().push(tile);
+                Ok(())
+            })?;
             for tile in tiles.into_inner().unwrap() {
-                atlas.upload(queue, &tile);
+                atlas.upload(queue, &tile)?;
             }
             file
         };
