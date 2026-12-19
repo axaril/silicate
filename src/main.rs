@@ -191,7 +191,6 @@ fn app_creator_helper(cc: &eframe::CreationContext<'_>) {
                 selection: style::Selection {
                     bg_fill: Color32::from_rgb(48, 116, 243),
                     stroke: Stroke::new(1.0, Color32::WHITE),
-                    ..default_visuals.selection
                 },
                 ..default_visuals
             },

@@ -67,7 +67,7 @@ impl<'a> ColorPickerHsv<'a> {
                     mesh.colored_vertex(pos2(x, rect.top()), color);
                     mesh.colored_vertex(pos2(x, rect.bottom()), color);
                     if i < Self::N {
-                        mesh.add_triangle(2 * i + 0, 2 * i + 1, 2 * i + 2);
+                        mesh.add_triangle(2 * i, 2 * i + 1, 2 * i + 2);
                         mesh.add_triangle(2 * i + 1, 2 * i + 2, 2 * i + 3);
                     }
                 }

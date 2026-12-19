@@ -42,7 +42,7 @@ impl SilicaLayer {
     fn parse_chunk_str(chunk_str: &str) -> Result<(u32, u32), SilicaError> {
         let tilde_index = chunk_str
             .find('~')
-            .ok_or_else(|| SilicaError::CorruptedFormat)?;
+            .ok_or(SilicaError::CorruptedFormat)?;
         let col = chunk_str[..tilde_index]
             .parse::<u32>()
             .map_err(|_| SilicaError::CorruptedFormat)?;
@@ -298,7 +298,7 @@ mod lz4 {
 
         fn read_block(&mut self) -> io::Result<bool> {
             // Read and decompress block
-            let block_info = BlockInfo::read(&self.src)?;
+            let block_info = BlockInfo::read(self.src)?;
             self.src = &self.src[block_info.encoding_bytes()..];
 
             match block_info {

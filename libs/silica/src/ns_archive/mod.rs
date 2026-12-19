@@ -100,18 +100,18 @@ impl<'a> NsRefDictionary<'a> {
         &self,
         key: &str,
     ) -> Result<Option<&'a Value>, NsArchiveError> {
-        return match self.dict.get(key) {
+        match self.dict.get(key) {
             Some(Value::Uid(uid)) => self.archive.resolve_index_nullable(uid.get() as usize),
             value => Ok(value),
-        };
+        }
     }
 
     pub fn resolve_value(&self, key: &str) -> Result<&'a Value, NsArchiveError> {
-        return match self.dict.get(key) {
+        match self.dict.get(key) {
             Some(Value::Uid(uid)) => self.archive.resolve_index(uid.get() as usize),
             Some(value) => Ok(value),
             None => Err(NsArchiveError::MissingKey(key.to_string())),
-        };
+        }
     }
 
     pub fn resolve<T: NsDecode<'a>>(&self, key: &'a str) -> Result<T, NsArchiveError> {

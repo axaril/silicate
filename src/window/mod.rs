@@ -160,7 +160,7 @@ impl AppInstance {
                         let texture_view = preview_texture.create_view_layer(i);
                         if let Some(tex) = instance.previews.get_mut(&i) {
                             renderer.update_egui_texture_from_wgpu_texture(
-                                &device,
+                                device,
                                 &texture_view,
                                 texture_filter,
                                 tex.id,
@@ -168,7 +168,7 @@ impl AppInstance {
                             tex.size = size;
                         } else {
                             let id = renderer.register_native_texture(
-                                &device,
+                                device,
                                 &texture_view,
                                 texture_filter,
                             );

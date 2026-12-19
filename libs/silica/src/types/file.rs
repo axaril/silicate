@@ -53,7 +53,7 @@ pub struct ProcreateFile {
 }
 
 impl ProcreateFile {
-    pub fn from_ns<'a>(nka: &'a NsArchive) -> Result<Self, SilicaError> {
+    pub fn from_ns(nka: &NsArchive) -> Result<Self, SilicaError> {
         let refs = nka.bind(nka.root()?);
 
         let size = refs.resolve::<Size<u32>>("size")?;

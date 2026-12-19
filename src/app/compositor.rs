@@ -75,7 +75,7 @@ impl CompositorApp {
                             // as a normal layer.
                             clipped: layer.clipped && has_base,
                             hidden: layer.hidden | override_hidden,
-                            mask_hidden: layer.mask.as_ref().map_or(true, |mask| mask.hidden),
+                            mask_hidden: layer.mask.as_ref().is_none_or(|mask| mask.hidden),
                         });
                     }
                 }

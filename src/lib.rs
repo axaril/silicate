@@ -48,20 +48,19 @@ impl AppMultiplexer {
 impl eframe::App for AppMultiplexer {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Initialize the app instance if not already done
-        if self.running.is_none() {
-            if let Some(wgpu_render_state) = frame.wgpu_render_state() {
-                let device = wgpu_render_state.device.clone();
-                let queue = wgpu_render_state.queue.clone();
+        if self.running.is_none()
+            && let Some(wgpu_render_state) = frame.wgpu_render_state()
+        {
+            let device = wgpu_render_state.device.clone();
+            let queue = wgpu_render_state.queue.clone();
 
-                #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-                let mut instance =
-                    AppInstance::new_for_eframe(device, queue, ctx, &self.event_sender);
+            #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+            let mut instance = AppInstance::new_for_eframe(device, queue, ctx, &self.event_sender);
 
-                #[cfg(not(target_arch = "wasm32"))]
-                instance.load_files(std::mem::take(&mut self.initial_files));
+            #[cfg(not(target_arch = "wasm32"))]
+            instance.load_files(std::mem::take(&mut self.initial_files));
 
-                self.running = Some(instance);
-            }
+            self.running = Some(instance);
         }
 
         // Process user events from the channel
@@ -70,13 +69,12 @@ impl eframe::App for AppMultiplexer {
                 app.handle_user_event(app_event, &self.rt, ctx, frame);
             }
         }
-
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         // Render the GUI
         if let Some(app) = self.running.as_mut() {
-            for (_, (compositor, texture)) in app.compositors_mut() {
+            for (compositor, texture) in app.compositors_mut().values_mut() {
                 compositor.rendering_tick_blocking(texture);
             }
             app.render_gui(ui);
