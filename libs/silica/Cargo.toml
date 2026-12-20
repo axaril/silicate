@@ -6,6 +6,4 @@ edition = "2024"
 [dependencies]
 thiserror = "2.0"
 plist = "1.10"
-
-[dev-dependencies]
 zip = { workspace = true, features = ["deflate"] }

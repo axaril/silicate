@@ -1,20 +1,13 @@
 //! Decodes the demo documents in `demo_files/` and checks the decoded
 //! metadata against values inspected directly from the archives.
 
-use std::{fs::File, io::Cursor, io::Read, path::PathBuf};
+use std::path::PathBuf;
 
-use silica::{BlendingMode, LayerKind, ProcreateFile, SilicaHierarchy, ns_archive::NsArchive};
+use silica::{BlendingMode, LayerKind, ProcreateFile, SilicaHierarchy};
 
 fn load(name: &str) -> ProcreateFile {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo_files").join(name);
-    let mut zip = zip::ZipArchive::new(File::open(&path).unwrap()).unwrap();
-    let mut bytes = Vec::new();
-    zip.by_name("Document.archive")
-        .unwrap()
-        .read_to_end(&mut bytes)
-        .unwrap();
-    let nka = NsArchive::from_reader(Cursor::new(bytes)).unwrap();
-    ProcreateFile::from_ns(&nka).unwrap()
+    ProcreateFile::open(&std::fs::read(&path).unwrap()).unwrap()
 }
 
 const ALL: [&str; 5] = [

@@ -3,7 +3,6 @@ use crate::error::SilicaError;
 use crate::tiling::CanvasTiling;
 use crate::types::{hierarchy::SilicaHierarchy, layer::SilicaLayer};
 use rayon::{iter::ParallelDrainRange, prelude::ParallelIterator};
-use silica::ns_archive::NsArchive;
 use std::collections::HashSet;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -149,21 +148,7 @@ impl ProcreateFileDecoder {
     pub fn new(bytes: &[u8], limits: &wgpu::Limits) -> Result<Self, SilicaError> {
         silica::limits::check_archive_size(bytes.len() as u64)?;
         let mut archive = ZipArchive::new(Cursor::new(bytes))?;
-
-        let nka: NsArchive = {
-            let mut document = archive.by_name("Document.archive")?;
-            let declared_size = document.size();
-            let buf = silica::limits::read_bounded(
-                &mut document,
-                declared_size,
-                "Document.archive",
-                silica::limits::MAX_DOCUMENT_ARCHIVE_BYTES,
-            )?;
-
-            NsArchive::from_reader(Cursor::new(buf))?
-        };
-
-        let info = silica::ProcreateFile::from_ns(&nka)?;
+        let info = silica::ProcreateFile::from_archive(&mut archive)?;
 
         // Only layer, mask and composite tiles go into the atlas. The archive
         // also holds thumbnails and timelapse video, which aren't loaded.
