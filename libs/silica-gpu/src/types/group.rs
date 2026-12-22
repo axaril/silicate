@@ -1,4 +1,4 @@
-use crate::{error::SilicaError, params::LoadParams, types::hierarchy::SilicaHierarchy};
+use crate::{ArchiveReader, error::SilicaError, params::LoadParams, types::hierarchy::SilicaHierarchy};
 use rayon::{iter::ParallelDrainRange, prelude::ParallelIterator};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,9 +31,9 @@ impl SilicaGroup {
             + u32::from(include_groups)
     }
 
-    pub(crate) fn load<'a>(
+    pub(crate) fn load<'a, R: ArchiveReader>(
         mut info: silica::SilicaGroup,
-        params: &'a LoadParams<'a>,
+        params: &'a LoadParams<'a, R>,
     ) -> Result<SilicaGroup, SilicaError> {
         Ok(SilicaGroup {
             children: info

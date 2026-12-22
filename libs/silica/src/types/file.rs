@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::{Cursor, Read, Seek};
 use std::time::Duration;
 
@@ -81,6 +82,29 @@ impl ProcreateFile {
             limits::MAX_DOCUMENT_ARCHIVE_BYTES,
         )?;
         Self::from_ns(&NsArchive::from_reader(Cursor::new(bytes))?)
+    }
+
+    /// Archive directories holding the tiles of every layer, mask and the
+    /// composite. The rest of the archive isn't needed to decode the image.
+    pub fn tile_directories(&self) -> HashSet<&str> {
+        fn collect<'a>(layers: &'a [SilicaHierarchy], uuids: &mut HashSet<&'a str>) {
+            for layer in layers {
+                match layer {
+                    SilicaHierarchy::Layer(layer) => {
+                        uuids.insert(layer.uuid.as_str());
+                        if let Some(mask) = &layer.mask {
+                            uuids.insert(mask.uuid.as_str());
+                        }
+                    }
+                    SilicaHierarchy::Group(group) => collect(&group.children, uuids),
+                }
+            }
+        }
+
+        let mut uuids = HashSet::new();
+        collect(&self.layers, &mut uuids);
+        uuids.extend(self.composite.as_ref().map(|layer| layer.uuid.as_str()));
+        uuids
     }
 
     pub fn from_ns(nka: &NsArchive) -> Result<Self, SilicaError> {

@@ -1,3 +1,4 @@
+use crate::ArchiveReader;
 use crate::error::SilicaError;
 use crate::params::LoadParams;
 use crate::types::{group::SilicaGroup, layer::SilicaLayer};
@@ -16,9 +17,9 @@ impl SilicaHierarchy {
         }
     }
 
-    pub(crate) fn load<'a>(
+    pub(crate) fn load<'a, R: ArchiveReader>(
         info: silica::SilicaHierarchy,
-        params: &'a LoadParams<'a>,
+        params: &'a LoadParams<'a, R>,
     ) -> Result<SilicaHierarchy, SilicaError> {
         Ok(match info {
             silica::SilicaHierarchy::Layer(layer) => {

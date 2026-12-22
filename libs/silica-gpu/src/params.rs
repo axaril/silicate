@@ -3,10 +3,10 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use crate::{ZipArchiveMmap, error::SilicaError, tiling::CanvasTiling, types::file::TileUpload};
+use crate::{error::SilicaError, tiling::CanvasTiling, types::file::TileUpload};
 
-pub(crate) struct LoadParams<'a> {
-    pub(crate) archive: &'a ZipArchiveMmap<'a>,
+pub(crate) struct LoadParams<'a, R> {
+    pub(crate) archive: &'a zip::ZipArchive<R>,
     pub(crate) file_names: Vec<Cow<'a, str>>,
     pub(crate) tiling: CanvasTiling,
     /// Receives every decoded tile. Called from rayon worker threads.
@@ -15,7 +15,7 @@ pub(crate) struct LoadParams<'a> {
     pub(crate) layer_id_counter: AtomicU32,
 }
 
-impl LoadParams<'_> {
+impl<R> LoadParams<'_, R> {
     pub fn allocate_layer_id(&self) -> u32 {
         self.layer_id_counter.fetch_add(1, Ordering::Relaxed)
     }

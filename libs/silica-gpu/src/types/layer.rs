@@ -1,4 +1,4 @@
-use crate::{error::SilicaError, params::LoadParams, types::file::TileUpload};
+use crate::{ArchiveReader, error::SilicaError, params::LoadParams, types::file::TileUpload};
 use rayon::{iter::IntoParallelRefIterator, prelude::ParallelIterator};
 use std::num::NonZeroU32;
 
@@ -119,9 +119,9 @@ impl SilicaLayer {
         })
     }
 
-    pub(crate) fn load(
+    pub(crate) fn load<R: ArchiveReader>(
         mut info: silica::SilicaLayer,
-        params: &LoadParams<'_>,
+        params: &LoadParams<'_, R>,
         is_mask: bool,
     ) -> Result<SilicaLayer, SilicaError> {
         let chunks = params

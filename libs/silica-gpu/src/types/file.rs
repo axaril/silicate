@@ -1,10 +1,9 @@
-use crate::ZipArchiveMmap;
+use crate::ArchiveReader;
 use crate::error::SilicaError;
 use crate::tiling::CanvasTiling;
 use crate::types::{hierarchy::SilicaHierarchy, layer::SilicaLayer};
 use rayon::{iter::ParallelDrainRange, prelude::ParallelIterator};
-use std::collections::HashSet;
-use std::io::Cursor;
+use std::io::SeekFrom;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use zip::read::ZipArchive;
 
@@ -49,6 +48,25 @@ pub struct TileUpload {
     pub data: Vec<u8>,
 }
 
+impl TileUpload {
+    /// Fail unless the tile lies inside a texture of `texture_size` and carries
+    /// exactly the RGBA8 bytes its extent needs.
+    fn check_bounds(&self, texture_size: wgpu::Extent3d) -> Result<(), SilicaError> {
+        let fits =
+            |origin: u32, len: u32, max: u32| origin.checked_add(len).is_some_and(|end| end <= max);
+        let expected_len = u64::from(self.size.width) * u64::from(self.size.height) * 4;
+        if !fits(self.origin.x, self.size.width, texture_size.width)
+            || !fits(self.origin.y, self.size.height, texture_size.height)
+            || self.size.depth_or_array_layers != 1
+            || self.origin.z >= texture_size.depth_or_array_layers
+            || self.data.len() as u64 != expected_len
+        {
+            return Err(SilicaError::ChunkUploadOutOfBounds);
+        }
+        Ok(())
+    }
+}
+
 /// The CPU-only half of loading a Procreate file.
 ///
 /// Holds no GPU resources, so it can be moved to a worker thread
@@ -65,12 +83,12 @@ impl ProcreateFile {
     /// with the workers doing the decoding.
     #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
     pub fn open(
-        bytes: &[u8],
+        reader: impl ArchiveReader,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<(Self, ProcreateFileAtlas), SilicaError> {
-        let (decoder, atlas) = Self::prepare(bytes, device)?;
-        let file = decoder.decode(bytes, &|tile| atlas.upload(queue, &tile))?;
+        let (decoder, atlas) = Self::prepare(reader.clone(), device)?;
+        let file = decoder.decode(reader, &|tile| atlas.upload(queue, &tile))?;
         Ok((file, atlas))
     }
 
@@ -78,10 +96,10 @@ impl ProcreateFile {
     ///
     /// Tile decoding is deferred to [`ProcreateFileDecoder::decode`].
     pub fn prepare(
-        bytes: &[u8],
+        reader: impl ArchiveReader,
         device: &wgpu::Device,
     ) -> Result<(ProcreateFileDecoder, ProcreateFileAtlas), SilicaError> {
-        let decoder = ProcreateFileDecoder::new(bytes, &device.limits())?;
+        let decoder = ProcreateFileDecoder::new(reader, &device.limits())?;
         let tiling = decoder.tiling;
 
         let atlas_texture = Self::empty_layers(
@@ -145,19 +163,18 @@ impl ProcreateFileDecoder {
     ///
     /// Fails if the archive, its document, or the canvas it describes is
     /// larger than we are willing or able to load.
-    pub fn new(bytes: &[u8], limits: &wgpu::Limits) -> Result<Self, SilicaError> {
-        silica::limits::check_archive_size(bytes.len() as u64)?;
-        let mut archive = ZipArchive::new(Cursor::new(bytes))?;
+    pub fn new(
+        mut reader: impl ArchiveReader,
+        limits: &wgpu::Limits,
+    ) -> Result<Self, SilicaError> {
+        silica::limits::check_archive_size(reader.seek(SeekFrom::End(0))?)?;
+        let mut archive = ZipArchive::new(reader)?;
         let info = silica::ProcreateFile::from_archive(&mut archive)?;
 
         // Only layer, mask and composite tiles go into the atlas. The archive
         // also holds thumbnails and timelapse video, which aren't loaded.
         let chunk_count = {
-            let mut uuids = HashSet::new();
-            collect_layer_uuids(&info.layers, &mut uuids);
-            if let Some(composite) = &info.composite {
-                uuids.insert(composite.uuid.as_str());
-            }
+            let uuids = info.tile_directories();
             let mut tiles: u32 = 0;
             for name in archive.file_names() {
                 if name?
@@ -180,15 +197,15 @@ impl ProcreateFileDecoder {
     ///
     /// `upload` is called once per tile, from whichever rayon thread
     /// decoded it; an error from it stops decoding and is returned.
-    /// `bytes` must be the same archive given to [`ProcreateFile::prepare`].
+    /// `reader` must be over the same archive given to [`ProcreateFile::prepare`].
     pub fn decode(
         self,
-        bytes: &[u8],
+        reader: impl ArchiveReader,
         upload: &(dyn Fn(TileUpload) -> Result<(), SilicaError> + Sync),
     ) -> Result<ProcreateFile, SilicaError> {
         let Self { mut info, tiling } = self;
 
-        let archive: ZipArchiveMmap<'_> = ZipArchive::new(Cursor::new(bytes))?;
+        let archive = ZipArchive::new(reader)?;
         let file_names = archive.file_names().collect::<Result<Vec<_>, _>>()?;
 
         let params = crate::params::LoadParams {
@@ -223,7 +240,7 @@ impl ProcreateFileAtlas {
     /// atlas texture or its data is the wrong length.
     pub fn upload(&self, queue: &wgpu::Queue, tile: &TileUpload) -> Result<(), SilicaError> {
         let texture = &self.atlas_texture;
-        check_upload_bounds(texture.size(), tile)?;
+        tile.check_bounds(texture.size())?;
         queue.write_texture(
             // Tells wgpu where to copy the pixel data
             wgpu::TexelCopyTextureInfo {
@@ -259,39 +276,6 @@ impl ProcreateFileAtlas {
     }
 }
 
-/// Fail unless `tile` lies inside a texture of `texture_size` and carries
-/// exactly the RGBA8 bytes its extent needs.
-fn check_upload_bounds(texture_size: wgpu::Extent3d, tile: &TileUpload) -> Result<(), SilicaError> {
-    let fits =
-        |origin: u32, len: u32, max: u32| origin.checked_add(len).is_some_and(|end| end <= max);
-    let expected_len = u64::from(tile.size.width) * u64::from(tile.size.height) * 4;
-    if !fits(tile.origin.x, tile.size.width, texture_size.width)
-        || !fits(tile.origin.y, tile.size.height, texture_size.height)
-        || tile.size.depth_or_array_layers != 1
-        || tile.origin.z >= texture_size.depth_or_array_layers
-        || tile.data.len() as u64 != expected_len
-    {
-        return Err(SilicaError::ChunkUploadOutOfBounds);
-    }
-    Ok(())
-}
-
-/// Collect the UUIDs of every layer and mask, whose tiles live in the
-/// archive directory of the same name.
-fn collect_layer_uuids<'a>(layers: &'a [silica::SilicaHierarchy], uuids: &mut HashSet<&'a str>) {
-    for layer in layers {
-        match layer {
-            silica::SilicaHierarchy::Layer(layer) => {
-                uuids.insert(layer.uuid.as_str());
-                if let Some(mask) = &layer.mask {
-                    uuids.insert(mask.uuid.as_str());
-                }
-            }
-            silica::SilicaHierarchy::Group(group) => collect_layer_uuids(&group.children, uuids),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,14 +299,14 @@ mod tests {
             height: 256,
             depth_or_array_layers: 2,
         };
-        assert!(check_upload_bounds(texture, &tile(256, 0, 1, 256, 256)).is_ok());
-        assert!(check_upload_bounds(texture, &tile(257, 0, 0, 256, 256)).is_err());
-        assert!(check_upload_bounds(texture, &tile(0, 1, 0, 256, 256)).is_err());
-        assert!(check_upload_bounds(texture, &tile(0, 0, 2, 256, 256)).is_err());
-        assert!(check_upload_bounds(texture, &tile(u32::MAX, 0, 0, 2, 2)).is_err());
+        assert!(tile(256, 0, 1, 256, 256).check_bounds(texture).is_ok());
+        assert!(tile(257, 0, 0, 256, 256).check_bounds(texture).is_err());
+        assert!(tile(0, 1, 0, 256, 256).check_bounds(texture).is_err());
+        assert!(tile(0, 0, 2, 256, 256).check_bounds(texture).is_err());
+        assert!(tile(u32::MAX, 0, 0, 2, 2).check_bounds(texture).is_err());
 
         let mut short = tile(0, 0, 0, 4, 4);
         short.data.pop();
-        assert!(check_upload_bounds(texture, &short).is_err());
+        assert!(short.check_bounds(texture).is_err());
     }
 }

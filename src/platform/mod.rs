@@ -6,13 +6,13 @@
 //! - [`Runtime`]: spawns async tasks (tokio on native, the browser's event
 //!   loop on web).
 //! - [`FileSource`]: where a file to load comes from, and
-//!   [`FileSource::open`] to get its bytes.
+//!   [`FileSource::open`] to get its bytes, read with `FileBytes::reader`.
 //! - [`decode_on_workers`]: whether the rayon pool can decode in the
 //!   background.
-//! - [`pick_file`] and [`read_dropped_file`]: get a [`FileSource`] from the
-//!   user.
-//! - [`pick_save_target`] and [`SaveTarget::save`]: write an exported image.
-//! - [`pick_bytes_target`] and [`SaveTarget::save_bytes`]: write an
+//! - [`FileSource::pick`] and [`FileSource::from_dropped`]: get a file from
+//!   the user.
+//! - [`SaveTarget::pick`] and [`SaveTarget::save`]: write an exported image.
+//! - [`SaveTarget::pick_bytes`] and [`SaveTarget::save_bytes`]: write an
 //!   already-encoded file, such as a zip archive or a PSD.
 
 #[cfg(not(target_arch = "wasm32"))]

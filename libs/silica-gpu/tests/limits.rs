@@ -3,7 +3,11 @@
 //! decoding runs with default device limits and discards the tiles.
 
 use silica_gpu::{ProcreateFileDecoder, TileUpload, error::SilicaError};
-use std::{io::Write, path::PathBuf, sync::Mutex};
+use std::{
+    io::{Cursor, Write},
+    path::PathBuf,
+    sync::Mutex,
+};
 
 fn demo_file(name: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -13,9 +17,9 @@ fn demo_file(name: &str) -> Vec<u8> {
 }
 
 fn decode(bytes: &[u8]) -> Result<usize, SilicaError> {
-    let decoder = ProcreateFileDecoder::new(bytes, &wgpu::Limits::default())?;
+    let decoder = ProcreateFileDecoder::new(Cursor::new(bytes), &wgpu::Limits::default())?;
     let tiles = Mutex::new(0);
-    decoder.decode(bytes, &|_: TileUpload| {
+    decoder.decode(Cursor::new(bytes), &|_: TileUpload| {
         *tiles.lock().unwrap() += 1;
         Ok(())
     })?;
@@ -123,10 +127,10 @@ fn with_extra_entries(entries: &[(&str, &[u8])]) -> Vec<u8> {
 
 fn composite_uuid() -> String {
     let bytes = demo_file("reference.procreate");
-    let decoder = ProcreateFileDecoder::new(&bytes, &wgpu::Limits::default()).unwrap();
+    let decoder = ProcreateFileDecoder::new(Cursor::new(&bytes), &wgpu::Limits::default()).unwrap();
     // Decoding with no tiles in the archive still yields the layer tree.
     let file = decoder
-        .decode(&with_extra_entries(&[]), &|_| Ok(()))
+        .decode(Cursor::new(with_extra_entries(&[])), &|_| Ok(()))
         .unwrap();
     file.composite.as_ref().unwrap().uuid.clone()
 }
@@ -164,7 +168,7 @@ fn corrupt_composite_is_an_error() {
 #[test]
 fn upload_errors_stop_decoding() {
     let bytes = demo_file("reference.procreate");
-    let decoder = ProcreateFileDecoder::new(&bytes, &wgpu::Limits::default()).unwrap();
-    let result = decoder.decode(&bytes, &|_| Err(SilicaError::UploadAborted));
+    let decoder = ProcreateFileDecoder::new(Cursor::new(&bytes), &wgpu::Limits::default()).unwrap();
+    let result = decoder.decode(Cursor::new(&bytes), &|_| Err(SilicaError::UploadAborted));
     assert!(matches!(result, Err(SilicaError::UploadAborted)));
 }

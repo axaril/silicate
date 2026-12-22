@@ -123,8 +123,8 @@ impl App {
         async move {
             log::info!("Loading file");
 
-            let bytes = source.open()?;
-            let (decoder, atlas) = ProcreateFile::prepare(&bytes, &device)?;
+            let bytes = source.open().await?;
+            let (decoder, atlas) = ProcreateFile::prepare(bytes.reader(), &device)?;
 
             if !platform::decode_on_workers() {
                 return Self::decode_inline(decoder, &bytes, atlas, &queue);
@@ -138,7 +138,7 @@ impl App {
             let (tile_tx, mut tile_rx) = tokio::sync::mpsc::channel(MAX_QUEUED_TILES);
             let (done_tx, done_rx) = tokio::sync::oneshot::channel();
             rayon::spawn(move || {
-                let result = decoder.decode(&bytes, &|tile| {
+                let result = decoder.decode(bytes.reader(), &|tile| {
                     // Rayon workers may block, including Web Workers. The
                     // receiver only goes away if an upload failed, so stop.
                     tile_tx
@@ -161,21 +161,21 @@ impl App {
     /// Decode on the current thread, for wasm builds without a thread pool.
     fn decode_inline(
         decoder: silica_gpu::ProcreateFileDecoder,
-        bytes: &[u8],
+        bytes: &platform::FileBytes,
         atlas: ProcreateFileAtlas,
         queue: &wgpu::Queue,
     ) -> LoadResult {
         // Without atomics, wgpu objects are `Sync`, so tiles can go straight
         // to the queue as they're decoded.
         #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
-        let file = decoder.decode(bytes, &|tile| atlas.upload(queue, &tile))?;
+        let file = decoder.decode(bytes.reader(), &|tile| atlas.upload(queue, &tile))?;
 
         // With atomics but no pool (it failed to start), wgpu objects can't
         // be captured by the decoder, so every tile is held until the end.
         #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
         let file = {
             let tiles = std::sync::Mutex::new(Vec::new());
-            let file = decoder.decode(bytes, &|tile| {
+            let file = decoder.decode(bytes.reader(), &|tile| {
                 tiles.lock().unwrap().push(tile);
                 Ok(())
             })?;

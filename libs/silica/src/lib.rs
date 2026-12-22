@@ -1,6 +1,7 @@
 pub mod error;
 pub mod limits;
 pub mod ns_archive;
+pub mod sparse;
 
 mod data;
 mod types;

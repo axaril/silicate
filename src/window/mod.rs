@@ -210,7 +210,7 @@ impl AppInstance {
             AppEvent::FileDropped(file) => {
                 let event_sender = self.event_sender.clone();
                 rt.spawn(async move {
-                    let event = match platform::read_dropped_file(file).await {
+                    let event = match FileSource::from_dropped(file).await {
                         Ok(source) => AppEvent::LoadFile { source, tabs: None },
                         Err(err) => AppEvent::Toast(Toast::error(format!(
                             "Failed to read dropped file. Reason: {err}"
@@ -276,14 +276,13 @@ impl AppInstance {
             }
             #[cfg(target_arch = "wasm32")]
             AppEvent::LoadDemoFile => {
-                use crate::platform::fetch_demo_file;
                 let event_sender = self.event_sender.clone();
                 rt.spawn(async move {
-                    match fetch_demo_file().await {
-                        Ok(bytes) => {
+                    match FileSource::fetch_demo().await {
+                        Ok(source) => {
                             event_sender
                                 .send(AppEvent::LoadFile {
-                                    source: FileSource::Bytes(Arc::from(bytes)),
+                                    source,
                                     tabs: None,
                                 })
                                 .unwrap();

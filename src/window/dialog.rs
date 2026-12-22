@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 use crate::app::AppEvent;
 use crate::app::export::LayerSource;
 use crate::gui::toast::Toast;
-use crate::platform::{self, BytesFormat};
+use crate::platform::{BytesFormat, FileSource, SaveTarget};
 use silica_gpu::ProcreateFile;
 use silicate_compositor::pipeline::Pipeline;
 
@@ -24,7 +24,7 @@ impl Dialog {
     }
 
     pub async fn load_dialog(self, tabs: Option<TileId>) {
-        let source = match platform::pick_file().await {
+        let source = match FileSource::pick().await {
             Ok(Some(source)) => source,
             Ok(None) => {
                 self.send_toast(Toast::info("Load cancelled."));
@@ -48,7 +48,7 @@ impl Dialog {
         queue: wgpu::Queue,
         copied_texture: wgpu::Texture,
     ) {
-        let Some(target) = platform::pick_save_target().await else {
+        let Some(target) = SaveTarget::pick().await else {
             self.send_toast(Toast::info("Export cancelled."));
             return;
         };
@@ -84,7 +84,7 @@ impl Dialog {
             file.name.as_deref().unwrap_or("Untitled Artwork"),
             format.extension()
         );
-        let Some(target) = platform::pick_bytes_target(&file_name, format).await else {
+        let Some(target) = SaveTarget::pick_bytes(&file_name, format).await else {
             self.send_toast(Toast::info("Export cancelled."));
             return;
         };
