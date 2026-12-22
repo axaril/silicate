@@ -648,15 +648,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "egui-notify"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f022e19ac3be5e1798892426d9aa2ab55fe5acf346c476589601a0df46bf89dc"
-dependencies = [
- "egui",
-]
-
-[[package]]
 name = "egui-wgpu"
 version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2621,7 +2612,6 @@ dependencies = [
  "clap",
  "eframe",
  "egui",
- "egui-notify",
  "egui_tiles",
  "env_logger",
  "image",

@@ -4,6 +4,7 @@ pub mod export;
 pub mod instance;
 mod psd;
 
+use crate::gui::toast::Toast;
 use crate::platform::{self, FileSource};
 use compositor::CompositorApp;
 use eframe::egui_wgpu::wgpu;
@@ -50,7 +51,7 @@ pub enum AppEvent {
         source: export::LayerSource,
         format: platform::BytesFormat,
     },
-    Toast(egui_notify::Toast),
+    Toast(Toast),
     SetTheme(egui::ThemePreference),
     #[cfg(target_arch = "wasm32")]
     LoadDemoFile,
@@ -72,7 +73,7 @@ impl std::fmt::Debug for AppEvent {
             AppEvent::RebindTexture(arg0) => f.debug_tuple("RebindTexture").field(arg0).finish(),
             AppEvent::RebindPreviews(arg0) => f.debug_tuple("RebindPreviews").field(arg0).finish(),
             AppEvent::RemoveInstance(arg0) => f.debug_tuple("RemoveInstance").field(arg0).finish(),
-            AppEvent::Toast(_) => f.debug_tuple("Toast").field(&"...").finish(),
+            AppEvent::Toast(toast) => f.debug_tuple("Toast").field(toast).finish(),
             AppEvent::LoadFile { .. } => f.debug_tuple("LoadFile").field(&"...").finish(),
             AppEvent::FileDropped(file) => {
                 f.debug_tuple("FileDropped").field(&file.path()).finish()

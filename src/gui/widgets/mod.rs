@@ -5,6 +5,7 @@ pub mod color_picker;
 pub mod opacity_slider;
 pub mod pane;
 pub mod layer;
+pub mod toast;
 
 pub const ACCENT_COLOR: Color32 = Color32::from_rgb(48, 116, 243);
 

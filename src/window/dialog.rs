@@ -1,11 +1,11 @@
 use eframe::wgpu;
-use egui_notify::Toast;
 use egui_tiles::TileId;
 use silicate_compositor::buffer::BufferDimensions;
 use std::sync::mpsc::Sender;
 
 use crate::app::AppEvent;
 use crate::app::export::LayerSource;
+use crate::gui::toast::Toast;
 use crate::platform::{self, BytesFormat};
 use silica_gpu::ProcreateFile;
 use silicate_compositor::pipeline::Pipeline;

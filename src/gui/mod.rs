@@ -13,6 +13,8 @@ use crate::app::{
 };
 
 use crate::platform::BytesFormat;
+pub use widgets::toast;
+
 use canvas::CanvasView;
 use silicate::background::BackgroundControl;
 use silicate::hierarchy::LayersHierarchy;

@@ -4,13 +4,13 @@ pub mod prefs;
 use crate::app::compositor::CompositorApp;
 use crate::app::instance::InstanceKey;
 use crate::app::{App, AppEvent};
+use crate::gui::toast::{Toast, Toasts};
 use crate::gui::{ViewOptions, ViewerGui};
 use crate::platform::{self, FileSource};
 use crate::window::prefs::PersistedPreferences;
 use dialog::Dialog;
 use eframe::wgpu;
 use egui::{Vec2, load::SizedTexture};
-use egui_notify::Toasts;
 use silicate_compositor::tex::TextureExt;
 
 use std::{
@@ -63,7 +63,7 @@ impl AppInstance {
         AppInstance {
             app,
             viewer,
-            toasts: Toasts::new().with_anchor(egui_notify::Anchor::BottomLeft),
+            toasts: Toasts::default(),
             event_sender: event_sender.clone(),
             compositors: HashMap::new(),
         }
@@ -212,7 +212,7 @@ impl AppInstance {
                 rt.spawn(async move {
                     let event = match platform::read_dropped_file(file).await {
                         Ok(source) => AppEvent::LoadFile { source, tabs: None },
-                        Err(err) => AppEvent::Toast(egui_notify::Toast::error(format!(
+                        Err(err) => AppEvent::Toast(Toast::error(format!(
                             "Failed to read dropped file. Reason: {err}"
                         ))),
                     };
@@ -222,11 +222,11 @@ impl AppInstance {
             AppEvent::FileDecoded { result, tabs } => match result {
                 Err(err) => {
                     self.toasts
-                        .error(format!("File from drag/drop failed to load. Reason: {err}"));
+                        .add(Toast::error(format!("File failed to load. Reason: {err}")));
                 }
                 Ok((file, metadata)) => {
                     let key = self.app.create_instance(file, metadata);
-                    self.toasts.success("Loaded file from drag/drop.");
+                    self.toasts.add(Toast::success("File loaded."));
                     self.event_sender
                         .send(AppEvent::NewView(tabs, key))
                         .unwrap();
@@ -290,7 +290,7 @@ impl AppInstance {
                         }
                         Err(_) => {
                             event_sender
-                                .send(AppEvent::Toast(egui_notify::Toast::error(
+                                .send(AppEvent::Toast(Toast::error(
                                     "Failed to fetch demo file.",
                                 )))
                                 .unwrap();
