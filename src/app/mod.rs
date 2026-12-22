@@ -125,7 +125,7 @@ impl App {
             let bytes = source.open().await?;
             let (decoder, atlas) = ProcreateFile::prepare(bytes.reader(), &device)?;
 
-            if !platform::decode_on_workers() {
+            if !platform::workers_available() {
                 return Self::decode_inline(decoder, &bytes, atlas, &queue);
             }
 
@@ -135,24 +135,22 @@ impl App {
             const MAX_QUEUED_TILES: usize = 64;
 
             let (tile_tx, mut tile_rx) = tokio::sync::mpsc::channel(MAX_QUEUED_TILES);
-            let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-            rayon::spawn(move || {
-                let result = decoder.decode(bytes.reader(), &|tile| {
+            let decoded = platform::run_on_workers(move || {
+                // `tile_tx` drops at the end, ending the upload loop below.
+                decoder.decode(bytes.reader(), &|tile| {
                     // Rayon workers may block, including Web Workers. The
                     // receiver only goes away if an upload failed, so stop.
                     tile_tx
                         .blocking_send(tile)
                         .map_err(|_| SilicaError::UploadAborted)
-                });
-                let _ = done_tx.send(result);
-                // `tile_tx` drops here, ending the upload loop below.
+                })
             });
 
             while let Some(tile) = tile_rx.recv().await {
                 atlas.upload(&queue, &tile)?;
             }
 
-            let file = done_rx.await.expect("decoder dropped without a result")?;
+            let file = decoded.await.expect("decoder dropped without a result")?;
             Ok((file, atlas))
         }
     }

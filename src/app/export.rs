@@ -37,6 +37,18 @@ impl LayerSource {
     }
 }
 
+/// Encode an image into the bytes of a file.
+pub fn encode_image(
+    image: &image::RgbaImage,
+    format: image::ImageFormat,
+) -> Result<Vec<u8>, String> {
+    let mut bytes = Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, format)
+        .map_err(|err| err.to_string())?;
+    Ok(bytes.into_inner())
+}
+
 /// A layer to export, with its path inside the archive.
 struct LayerEntry<'a> {
     path: String,
@@ -249,12 +261,10 @@ impl<'a> LayerRenderer<'a> {
 ///
 /// Each queued job holds at least one full-canvas image, so the number of
 /// jobs in flight is capped by a memory budget as well as the pool size.
-/// Without a pool (wasm builds without threads), jobs run inline.
 struct EncodeQueue<T> {
     running: VecDeque<tokio::sync::oneshot::Receiver<Result<T, String>>>,
     done: Vec<T>,
     limit: usize,
-    use_workers: bool,
 }
 
 impl<T: Send + 'static> EncodeQueue<T> {
@@ -263,9 +273,8 @@ impl<T: Send + 'static> EncodeQueue<T> {
 
     /// A queue for jobs that each hold images of about `job_bytes`.
     fn new(job_bytes: u64) -> Self {
-        let use_workers = platform::decode_on_workers();
         let by_memory = (Self::BUDGET_BYTES / job_bytes.max(1)).max(1) as usize;
-        let by_threads = if use_workers {
+        let by_threads = if platform::workers_available() {
             rayon::current_num_threads() + 1
         } else {
             1
@@ -274,7 +283,6 @@ impl<T: Send + 'static> EncodeQueue<T> {
             running: VecDeque::new(),
             done: Vec::new(),
             limit: by_memory.min(by_threads),
-            use_workers,
         }
     }
 
@@ -282,18 +290,10 @@ impl<T: Send + 'static> EncodeQueue<T> {
         &mut self,
         job: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Result<(), String> {
-        if !self.use_workers {
-            self.done.push(job()?);
-            return Ok(());
-        }
         while self.running.len() >= self.limit {
             self.wait_oldest().await?;
         }
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        rayon::spawn(move || {
-            let _ = tx.send(job());
-        });
-        self.running.push_back(rx);
+        self.running.push_back(platform::run_on_workers(job));
         Ok(())
     }
 
@@ -356,13 +356,7 @@ pub async fn export_layers(
     for LayerEntry { path, layer } in entries {
         let image = renderer.render_layer(layer, layer.opacity, true).await?;
         encoder
-            .push(move || {
-                let mut png = Cursor::new(Vec::new());
-                image
-                    .write_to(&mut png, image::ImageFormat::Png)
-                    .map_err(|err| err.to_string())?;
-                Ok((path, png.into_inner()))
-            })
+            .push(move || Ok((path, encode_image(&image, image::ImageFormat::Png)?)))
             .await?;
     }
 

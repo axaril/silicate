@@ -1,4 +1,4 @@
-use super::{BytesFormat, ExportedImage};
+use super::BytesFormat;
 use silica_gpu::error::SilicaError;
 use silica_gpu::sparse::SparseFile;
 use wasm_bindgen_futures::JsFuture;
@@ -6,6 +6,10 @@ use web_sys::js_sys::wasm_bindgen::JsCast as _;
 use web_sys::js_sys::wasm_bindgen::closure::Closure;
 use web_sys::js_sys::{self, wasm_bindgen::JsValue};
 use web_sys::{Request, RequestInit, RequestMode, Response};
+
+fn js_error(err: JsValue) -> String {
+    format!("{err:?}")
+}
 
 /// Spawns async tasks on the browser's event loop.
 pub struct Runtime;
@@ -162,11 +166,6 @@ impl FileSource {
     }
 }
 
-/// Whether the rayon pool can run decoding in the background.
-pub fn decode_on_workers() -> bool {
-    threads_enabled()
-}
-
 /// Exported files are offered as a browser download.
 pub struct SaveTarget {
     file_name: String,
@@ -175,7 +174,7 @@ pub struct SaveTarget {
 
 impl SaveTarget {
     /// Browsers choose the download location themselves, so this never cancels.
-    pub async fn pick() -> Option<Self> {
+    pub async fn pick_image() -> Option<Self> {
         Some(Self {
             file_name: "image.png".to_owned(),
             mime_type: "image/png",
@@ -183,7 +182,7 @@ impl SaveTarget {
     }
 
     /// Browsers choose the download location themselves, so this never cancels.
-    pub async fn pick_bytes(file_name: &str, format: BytesFormat) -> Option<Self> {
+    pub async fn pick(file_name: &str, format: BytesFormat) -> Option<Self> {
         Some(Self {
             file_name: file_name.to_owned(),
             mime_type: format.mime_type(),
@@ -195,66 +194,29 @@ impl SaveTarget {
         self.file_name.clone()
     }
 
-    /// Encode the image as PNG and download it.
-    pub async fn save(self, image: ExportedImage) -> Result<(), String> {
-        let mut writer = std::io::Cursor::new(Vec::new());
-        image
-            .write_to(&mut writer, image::ImageFormat::Png)
-            .map_err(|err| err.to_string())?;
-        self.download(writer.get_ref())
-            .await
-            .map_err(|err| format!("{err:?}"))
+    /// Download the encoded file.
+    pub async fn save(self, bytes: Vec<u8>) -> Result<(), String> {
+        self.download(&bytes).map_err(js_error)
     }
 
-    /// Download the bytes as-is.
-    pub async fn save_bytes(self, bytes: Vec<u8>) -> Result<(), String> {
-        self.download(&bytes)
-            .await
-            .map_err(|err| format!("{err:?}"))
-    }
-
-    async fn download(&self, bytes: &[u8]) -> Result<(), JsValue> {
-        let byte_array = js_sys::Uint8Array::from(bytes);
-        log::debug!(
-            "Created Uint8Array from bytes, length: {}",
-            byte_array.length()
-        );
-
-        let array = {
-            let array = js_sys::Array::new();
-            array.push(&byte_array);
-            array
-        };
-
-        let options = {
-            let options = web_sys::BlobPropertyBag::new();
-            options.set_type(self.mime_type);
-            options
-        };
-
-        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&array, &options)?;
+    fn download(&self, bytes: &[u8]) -> Result<(), JsValue> {
+        let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
+        let options = web_sys::BlobPropertyBag::new();
+        options.set_type(self.mime_type);
+        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)?;
         let url = web_sys::Url::create_object_url_with_blob(&blob)?;
         let window = web_sys::window().expect("no global `window` exists");
 
         let document = window.document().expect("no document on window");
-        let link = {
-            let link = document
-                .create_element("a")?
-                .dyn_into::<web_sys::HtmlAnchorElement>()?;
-            link.set_href(&url);
-            link.set_download(&self.file_name);
-            link.set_inner_text("Click here to download the file");
-            link
-        };
+        let link: web_sys::HtmlAnchorElement = document.create_element("a")?.dyn_into()?;
+        link.set_href(&url);
+        link.set_download(&self.file_name);
         let body = document.body().expect("document should have a body");
-        let node = body.append_child(&link)?;
+        body.append_child(&link)?;
         link.click();
+        link.remove();
 
-        web_sys::Url::revoke_object_url(&url)?;
-
-        body.remove_child(&node)?;
-
-        Ok(())
+        web_sys::Url::revoke_object_url(&url)
     }
 }
 
@@ -294,8 +256,8 @@ const PICKER_HTML: &str = r#"
 
 static THREADS_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether the rayon pool is backed by Web Workers.
-pub fn threads_enabled() -> bool {
+/// Whether the rayon pool can run work in the background, on Web Workers.
+pub fn workers_available() -> bool {
     THREADS_ENABLED.load(std::sync::atomic::Ordering::Acquire)
 }
 

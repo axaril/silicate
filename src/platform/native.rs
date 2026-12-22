@@ -1,4 +1,4 @@
-use super::{BytesFormat, ExportedImage};
+use super::BytesFormat;
 use silica_gpu::error::SilicaError;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
@@ -73,19 +73,20 @@ impl FileSource {
     }
 }
 
-/// Whether the rayon pool can run decoding in the background.
-pub fn decode_on_workers() -> bool {
+/// Whether the rayon pool can run work in the background.
+pub fn workers_available() -> bool {
     true
 }
 
-/// Where an exported image will be written.
+/// Where an exported file will be written.
 pub struct SaveTarget {
     handle: rfd::FileHandle,
 }
 
 impl SaveTarget {
-    /// Ask the user where to save an image. Returns `None` if they cancel.
-    pub async fn pick() -> Option<Self> {
+    /// Ask the user where to save an image, in the format implied by the
+    /// chosen file extension. Returns `None` if they cancel.
+    pub async fn pick_image() -> Option<Self> {
         rfd::AsyncFileDialog::new()
             .add_filter("png", image::ImageFormat::Png.extensions_str())
             .add_filter("jpeg", image::ImageFormat::Jpeg.extensions_str())
@@ -100,7 +101,7 @@ impl SaveTarget {
 
     /// Ask the user where to save a file of the given format, suggesting
     /// `file_name`. Returns `None` if they cancel.
-    pub async fn pick_bytes(file_name: &str, format: BytesFormat) -> Option<Self> {
+    pub async fn pick(file_name: &str, format: BytesFormat) -> Option<Self> {
         rfd::AsyncFileDialog::new()
             .add_filter(format.extension(), &[format.extension()])
             .set_file_name(file_name)
@@ -114,18 +115,8 @@ impl SaveTarget {
         self.handle.file_name()
     }
 
-    /// Write the image, in the format implied by the chosen file extension.
-    pub async fn save(self, image: ExportedImage) -> Result<(), String> {
-        let path = self.handle.path().to_path_buf();
-        log::info!("Saving the file to {}", path.display());
-        tokio::task::spawn_blocking(move || image.save(path))
-            .await
-            .map_err(|err| err.to_string())?
-            .map_err(|err| err.to_string())
-    }
-
-    /// Write the bytes as-is.
-    pub async fn save_bytes(self, bytes: Vec<u8>) -> Result<(), String> {
+    /// Write the encoded file.
+    pub async fn save(self, bytes: Vec<u8>) -> Result<(), String> {
         let path = self.handle.path().to_path_buf();
         log::info!("Saving the file to {}", path.display());
         tokio::task::spawn_blocking(move || std::fs::write(path, bytes))

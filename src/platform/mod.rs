@@ -7,13 +7,12 @@
 //!   loop on web).
 //! - [`FileSource`]: where a file to load comes from, and
 //!   [`FileSource::open`] to get its bytes, read with `FileBytes::reader`.
-//! - [`decode_on_workers`]: whether the rayon pool can decode in the
+//! - [`workers_available`]: whether the rayon pool can run work in the
 //!   background.
 //! - [`FileSource::pick`] and [`FileSource::from_dropped`]: get a file from
 //!   the user.
-//! - [`SaveTarget::pick`] and [`SaveTarget::save`]: write an exported image.
-//! - [`SaveTarget::pick_bytes`] and [`SaveTarget::save_bytes`]: write an
-//!   already-encoded file, such as a zip archive or a PSD.
+//! - [`SaveTarget`]: where to write an exported file, from
+//!   [`SaveTarget::pick_image`] or [`SaveTarget::pick`].
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -25,10 +24,24 @@ mod web;
 #[cfg(target_arch = "wasm32")]
 pub use web::*;
 
-/// An exported image, ready to be written by [`SaveTarget::save`].
-pub type ExportedImage = image::RgbaImage;
+/// Run CPU-heavy work on the rayon pool, or right away on this thread if
+/// there is no pool (wasm builds without threads).
+pub fn run_on_workers<T: Send + 'static>(
+    job: impl FnOnce() -> T + Send + 'static,
+) -> tokio::sync::oneshot::Receiver<T> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let run = move || {
+        let _ = tx.send(job());
+    };
+    if workers_available() {
+        rayon::spawn(run);
+    } else {
+        run();
+    }
+    rx
+}
 
-/// Formats of already-encoded files written by [`SaveTarget::save_bytes`].
+/// Formats a whole document can be exported to.
 #[derive(Clone, Copy, Debug)]
 pub enum BytesFormat {
     Zip,

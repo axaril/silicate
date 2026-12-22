@@ -4,9 +4,9 @@ use silicate_compositor::buffer::BufferDimensions;
 use std::sync::mpsc::Sender;
 
 use crate::app::AppEvent;
-use crate::app::export::LayerSource;
+use crate::app::export::{self, LayerSource};
 use crate::gui::toast::Toast;
-use crate::platform::{BytesFormat, FileSource, SaveTarget};
+use crate::platform::{self, BytesFormat, FileSource, SaveTarget};
 use silica_gpu::ProcreateFile;
 use silicate_compositor::pipeline::Pipeline;
 
@@ -48,17 +48,24 @@ impl Dialog {
         queue: wgpu::Queue,
         copied_texture: wgpu::Texture,
     ) {
-        let Some(target) = SaveTarget::pick().await else {
+        let Some(target) = SaveTarget::pick_image().await else {
             self.send_toast(Toast::info("Export cancelled."));
             return;
         };
         let name = target.name();
 
         let dim = BufferDimensions::from_extent(copied_texture.size());
-        let result = match crate::app::App::export(&copied_texture, &device, &queue, dim).await {
-            Ok(image) => target.save(image).await,
-            Err(err) => Err(err.to_string()),
-        };
+        let result = async {
+            let image = crate::app::App::export(&copied_texture, &device, &queue, dim)
+                .await
+                .map_err(|err| err.to_string())?;
+            let format = image::ImageFormat::from_path(&name).map_err(|err| err.to_string())?;
+            let bytes = platform::run_on_workers(move || export::encode_image(&image, format))
+                .await
+                .map_err(|err| err.to_string())??;
+            target.save(bytes).await
+        }
+        .await;
 
         match result {
             Ok(()) => self.send_toast(Toast::success(format!(
@@ -84,24 +91,22 @@ impl Dialog {
             file.name.as_deref().unwrap_or("Untitled Artwork"),
             format.extension()
         );
-        let Some(target) = SaveTarget::pick_bytes(&file_name, format).await else {
+        let Some(target) = SaveTarget::pick(&file_name, format).await else {
             self.send_toast(Toast::info("Export cancelled."));
             return;
         };
         let name = target.name();
 
-        let export = match format {
-            BytesFormat::Zip => crate::app::export::export_layers(
-                &device, &queue, &pipeline, source, &file,
-            )
-            .await,
-            BytesFormat::Psd => crate::app::export::export_psd(
-                &device, &queue, &pipeline, source, &file,
-            )
-            .await,
+        let exported = match format {
+            BytesFormat::Zip => {
+                export::export_layers(&device, &queue, &pipeline, source, &file).await
+            }
+            BytesFormat::Psd => {
+                export::export_psd(&device, &queue, &pipeline, source, &file).await
+            }
         };
-        let result = match export {
-            Ok(bytes) => target.save_bytes(bytes).await,
+        let result = match exported {
+            Ok(bytes) => target.save(bytes).await,
             Err(err) => Err(err),
         };
 
