@@ -398,7 +398,7 @@ impl PreparedView<'_> {
     fn ui(self, ui: &mut Ui, response: &Response) {
         let transform = &self.transform;
 
-        let bg_color = ui.visuals().code_bg_color;
+        let bg_color = ui.visuals().code.bg_color;
 
         let mut plot_ui = ui.new_child(UiBuilder::new().max_rect(*transform.frame()));
         plot_ui.set_clip_rect(*transform.frame());

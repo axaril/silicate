@@ -145,7 +145,10 @@ fn app_creator_helper(cc: &eframe::CreationContext<'_>) {
         let default_style = default_style.clone();
         Style {
             visuals: Visuals {
-                code_bg_color: Color32::from_gray(32),
+                code: style::CodeVisuals {
+                    bg_color: Color32::from_gray(32),
+                    ..default_visuals.code
+                },
                 widgets: style::Widgets {
                     active: style::WidgetVisuals {
                         bg_fill: Color32::from_gray(45),
