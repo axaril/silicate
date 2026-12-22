@@ -12,7 +12,6 @@ use egui_tiles::TileId;
 use instance::{Instance, InstanceKey};
 use silica_gpu::{ProcreateFile, ProcreateFileAtlas, error::SilicaError};
 use silicate_compositor::{
-    Compositor,
     buffer::BufferDimensions,
     canvas::{CompositorAtlasTiling, CompositorCanvasTiling},
     pipeline::Pipeline,
@@ -219,13 +218,11 @@ impl App {
             (canvas_tiling.cols, canvas_tiling.rows),
             canvas_tiling.size,
         );
-        let composite_target = Compositor::new(
-            &self.device,
-            &self.queue,
+        let layer_source = export::LayerSource {
             canvas,
-            CompositorAtlasTiling::new(canvas_tiling.atlas.cols, canvas_tiling.atlas.rows),
-            atlas_texture.clone(),
-        );
+            atlas: CompositorAtlasTiling::new(canvas_tiling.atlas.cols, canvas_tiling.atlas.rows),
+            atlas_texture,
+        };
 
         let output_texture = wgpu::Texture::empty(
             &self.device,
@@ -243,28 +240,20 @@ impl App {
         }
         .to_radians();
 
-        let initial_compositor_file = Arc::new(file.clone());
         let (compositor, handle) = CompositorApp::new(
             id,
             self.pipeline.clone(),
-            initial_compositor_file.clone(),
-            composite_target,
+            Arc::new(file.clone()),
+            layer_source.compositor(&self.device, &self.queue),
         );
 
         let mut instance = Instance {
             id,
-            file: file.clone(),
-            output_texture: output_texture.clone(),
+            file,
+            output_texture,
             preview_textures: None,
             compositor: handle,
-            layer_source: export::LayerSource {
-                canvas,
-                atlas: CompositorAtlasTiling::new(
-                    canvas_tiling.atlas.cols,
-                    canvas_tiling.atlas.rows,
-                ),
-                atlas_texture: atlas_texture.clone(),
-            },
+            layer_source,
             rotation,
             previews: HashMap::new(),
             canvas: None,
@@ -272,24 +261,18 @@ impl App {
 
         log::debug!(
             "{id} Generating previews for Procreate document \"{}\"",
-            file.name.as_deref().unwrap_or("Untitled Artwork")
+            instance.file.name.as_deref().unwrap_or("Untitled Artwork")
         );
 
         instance.generate_previews(
-            Compositor::new(
-                &self.device,
-                &self.queue,
-                canvas,
-                CompositorAtlasTiling::new(canvas_tiling.atlas.cols, canvas_tiling.atlas.rows),
-                atlas_texture,
-            ),
+            instance.layer_source.compositor(&self.device, &self.queue),
             &self.device,
             &self.pipeline,
         );
 
         log::info!(
             "{id} Instance created for Procreate document \"{}\"",
-            file.name.as_deref().unwrap_or("Untitled Artwork")
+            instance.file.name.as_deref().unwrap_or("Untitled Artwork")
         );
 
         self.event_sender

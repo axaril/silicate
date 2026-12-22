@@ -24,6 +24,19 @@ pub struct LayerSource {
     pub atlas_texture: wgpu::Texture,
 }
 
+impl LayerSource {
+    /// A new compositor over the document's tiles, with nothing to draw yet.
+    pub fn compositor(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Compositor {
+        Compositor::new(
+            device,
+            queue,
+            self.canvas,
+            self.atlas,
+            self.atlas_texture.clone(),
+        )
+    }
+}
+
 /// A layer to export, with its path inside the archive.
 struct LayerEntry<'a> {
     path: String,
@@ -96,13 +109,7 @@ impl<'a> LayerRenderer<'a> {
         file: &ProcreateFile,
     ) -> Self {
         let tile_size = source.canvas.tile_size();
-        let mut target = Compositor::new(
-            device,
-            queue,
-            source.canvas,
-            source.atlas,
-            source.atlas_texture,
-        );
+        let mut target = source.compositor(device, queue);
         target.set_background(None);
         target.set_flipped(file.flipped.horizontally, file.flipped.vertically);
         let texture = wgpu::Texture::empty(
