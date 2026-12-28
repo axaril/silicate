@@ -1,20 +1,21 @@
 const CACHE_NAME = 'silicate-pwa';
-const CACHE_EXPIRATION_TIME = 24 * 60 * 60 * 1000; // 24 hours
 
-var filesToCache = [
+const APP_SHELL = './index.html';
+const filesToCache = [
   './',
-  './index.html',
+  APP_SHELL,
   './silicate.js',
   './silicate_bg.wasm',
 ];
 
 /* Start the service worker and cache all of the app's content */
-self.addEventListener('install', function (e) {
+self.addEventListener('install', (event) => {
   self.skipWaiting();
-  e.waitUntil(
-    caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(filesToCache);
-    })
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) =>
+      // Bypass the HTTP cache's freshness check, see `fetchFresh`.
+      cache.addAll(filesToCache.map((url) => new Request(url, { cache: 'no-cache' })))
+    )
   );
 });
 
@@ -29,47 +30,91 @@ self.addEventListener('activate', (event) => {
  * add them here instead.
  */
 function withIsolationHeaders(response) {
-  // Opaque responses can't be rewrapped.
-  if (!response || response.status === 0) {
+  // Error and redirect responses (status 0) can't be rewrapped.
+  if (response.status === 0) {
     return response;
   }
   const headers = new Headers(response.headers);
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
   headers.set('Cross-Origin-Resource-Policy', 'same-origin');
-  return new Response(response.body, {
+  // These statuses must have a null body, or the constructor throws.
+  const body = [204, 205, 304].includes(response.status) ? null : response.body;
+  return new Response(body, {
     status: response.status,
     statusText: response.statusText,
     headers,
   });
 }
 
-/* Serve */
+/*
+ * Build outputs have no hash in their names, so silicate.js and
+ * silicate_bg.wasm from different deploys look alike but don't work together.
+ * Always revalidate with the server rather than trusting the HTTP cache, which
+ * could otherwise serve one of them from before a deploy.
+ */
+function fetchFresh(request) {
+  return fetch(request, { cache: 'no-cache' });
+}
+
+/* Look up the offline copy of a request. Cache failures count as a miss. */
+async function matchCached(request) {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request);
+    if (cached || request.mode !== 'navigate') {
+      return cached;
+    }
+    // The app is a single page, so any navigation can be served by its shell,
+    // e.g. when the URL has a query string.
+    return await cache.match(APP_SHELL);
+  } catch (error) {
+    console.warn('Could not read from the cache', error);
+    return undefined;
+  }
+}
+
+/* Save a response for offline use. Failing to (e.g. over quota) isn't fatal. */
+async function updateCached(request, response) {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.put(request, response);
+  } catch (error) {
+    console.warn('Could not write to the cache', error);
+  }
+}
+
+/* Serve from the network, falling back to the cache when offline */
+async function respond(event) {
+  const { request } = event;
+
+  let response;
+  try {
+    response = await fetchFresh(request);
+  } catch (error) {
+    const cached = await matchCached(request);
+    if (cached) {
+      return withIsolationHeaders(cached);
+    }
+    throw error;
+  }
+
+  if (response.status === 200) {
+    // Clone now, before the page starts consuming the body. `waitUntil` keeps
+    // the worker alive until the write finishes, without delaying the response.
+    event.waitUntil(updateCached(request, response.clone()));
+  } else if (!response.ok) {
+    response = (await matchCached(request)) || response;
+  }
+  return withIsolationHeaders(response);
+}
+
 self.addEventListener('fetch', (event) => {
-  event.respondWith(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      const cachedResponse = await cache.match(event.request);
-      const now = Date.now();
-      if (cachedResponse) {
-        const cachedTime = cachedResponse.headers.get('sw-cache-time');
-        if (now - cachedTime < CACHE_EXPIRATION_TIME) {
-          return withIsolationHeaders(cachedResponse);
-        }
-      }
-      const networkResponse = await fetch(event.request);
-      // if response invalid, return cached response if available
-      if (!networkResponse || networkResponse.status !== 200) {
-        return withIsolationHeaders(cachedResponse || networkResponse);
-      }
-
-      // Clone the response and add the timestamp header before caching
-      const responseWithTimestamp = networkResponse.clone();
-      let headers = new Headers(responseWithTimestamp.headers);
-      headers.append('sw-cache-time', now.toString());
-      responseWithTimestamp.headers = headers;
-
-      cache.put(event.request, responseWithTimestamp);
-      return withIsolationHeaders(networkResponse);
-    })
-  );
+  const { request } = event;
+  // Only GET responses can be cached, and other origins' responses aren't ours
+  // to store or relabel. Leave those to the browser.
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) {
+    return;
+  }
+  event.respondWith(respond(event));
 });
